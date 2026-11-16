@@ -8,10 +8,12 @@
     "dev": "node --watch src/index.js"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "cors": "^2.8.6",
     "dotenv": "^16.6.1",
     "express": "^4.22.3",
     "firebase-admin": "^12.7.0",
-    "mongodb": "^6.21.0"
+    "mongodb": "^6.21.0",
+    "plaid": "^51.0.0"
   }
 }

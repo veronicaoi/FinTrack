@@ -1,3 +1,4 @@
+import { SafeAreaView } from "react-native-safe-area-context";
 import React, { useCallback, useState } from "react";
 import {
     ScrollView,
@@ -18,6 +19,8 @@ import { logout } from "@/services/authService";
 import { totalsByCategory, totalsByDay, TransactionLike } from "@/utils/aggregate";
 import Card from "@/components/Card";
 import { colors, spacing } from "@/theme";
+import { seedTransactions } from "@/services/api";
+
 
 const COLORS = ["#115e59", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948", "#b07aa1"];
 
@@ -53,12 +56,14 @@ export default function DashboardScreen() {
         }, [])
     );
 
-    const categoryData = totalsByCategory(transactions);
-    const dailyData = totalsByDay(transactions);
-    const totalSpent = transactions.reduce((sum, t) => sum + t.amount, 0);
+    const expenses = transactions.filter((t) => t.type !== "income");
+    const categoryData = totalsByCategory(expenses);
+    const dailyData = totalsByDay(expenses);
+    const totalSpent = expenses.reduce((sum, t) => sum + t.amount, 0);
 
     return (
-        <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
+        <SafeAreaView style={styles.screen} edges={["top"]}>
+            <ScrollView contentContainerStyle={styles.container}>
             <View style={styles.buttonRow}>
                 <Button title="Add Transaction" onPress={() => navigation.navigate("AddTransaction")} />
                 <Button title="Log Out" color={colors.danger} onPress={() => logout()} />
@@ -119,12 +124,12 @@ export default function DashboardScreen() {
                 </>
             )}
         </ScrollView>
+        </SafeAreaView>
     );
 }
 
 const styles = StyleSheet.create({
-    screen: { backgroundColor: colors.background },
-    container: { padding: spacing.lg, paddingBottom: 48 },
+    screen: { flex: 1, backgroundColor: colors.background },    container: { padding: spacing.lg, paddingBottom: 48 },
     buttonRow: { flexDirection: "row", justifyContent: "space-between", marginBottom: spacing.lg },
     totalCard: { backgroundColor: colors.primary },
     totalLabel: { color: "#e5f5f1", fontSize: 14 },

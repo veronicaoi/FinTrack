@@ -1,33 +1,57 @@
-import React, { useState } from "react";
-import { View, Text, TextInput, Button, StyleSheet, ActivityIndicator } from "react-native";
-import { categorizeByKeyword } from "@/utils/categorize";
-import { createTransaction } from "@/services/api";
+import React, { useEffect, useState } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  ActivityIndicator,
+  Platform,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useNavigation } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
+import DateTimePicker from "@react-native-community/datetimepicker";
+import { format } from "date-fns";
 
-// NOTE: kept intentionally minimal (merchant + amount only) since
-// manual entry may be replaced or supplemented by a Stripe (or similar)
-// transaction-import integration later in the project. Avoiding extra
-// fields (date picker, notes, type toggle, etc.) here so this isn't
-// rebuilt from scratch if that direction changes.
+import { categorizeByKeyword } from "@/utils/categorize";
+import { createTransaction, fetchCategories } from "@/services/api";
+import Card from "@/components/Card";
+import { colors, spacing, radius } from "@/theme";
+
 export default function AddTransactionScreen() {
-  const [merchantName, setMerchantName] = useState("");
+  const navigation = useNavigation();
+
+  const [type, setType] = useState<"expense" | "income">("expense");
   const [amount, setAmount] = useState("");
-  const [previewCategory, setPreviewCategory] = useState<string | null>(null);
+  const [merchantName, setMerchantName] = useState("");
+  const [customCategories, setCustomCategories] = useState<string[]>([]);
+  const [manualCategory, setManualCategory] = useState<string | null>(null);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [when, setWhen] = useState(new Date());
+  const [androidPicker, setAndroidPicker] = useState<"date" | "time" | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [savedMessage, setSavedMessage] = useState<string | null>(null);
 
-  const handleMerchantChange = (text: string) => {
-    setMerchantName(text);
-    setPreviewCategory(text.length > 0 ? categorizeByKeyword(text) : null);
-  };
+  useEffect(() => {
+    fetchCategories()
+        .then((data: { name: string }[]) => setCustomCategories(data.map((c) => c.name)))
+        .catch(() => {});
+  }, []);
+
+  // Keyword suggestion follows the merchant name until the user picks manually.
+  const suggested = merchantName.trim() ? categorizeByKeyword(merchantName) : null;
+  const category = manualCategory ?? suggested ?? "Uncategorized";
+  const options = Array.from(
+      new Set([...(suggested ? [suggested] : []), ...customCategories, "Uncategorized"])
+  );
 
   const handleSave = async () => {
     setErrorMessage(null);
-    setSavedMessage(null);
-
     const parsedAmount = parseFloat(amount);
-    if (!merchantName.trim() || isNaN(parsedAmount)) {
-      setErrorMessage("Please enter a merchant name and a valid amount.");
+    if (!merchantName.trim() || isNaN(parsedAmount) || parsedAmount <= 0) {
+      setErrorMessage("Enter a merchant and an amount greater than 0.");
       return;
     }
 
@@ -36,63 +60,211 @@ export default function AddTransactionScreen() {
       await createTransaction({
         merchantName: merchantName.trim(),
         amount: parsedAmount,
-        category: previewCategory ?? "Uncategorized",
+        category,
+        type,
+        date: when.toISOString(),
       });
-      setSavedMessage("Transaction saved.");
-      setMerchantName("");
-      setAmount("");
-      setPreviewCategory(null);
-    } catch (error) {
+      navigation.goBack(); // Dashboard refetches on focus
+    } catch {
       setErrorMessage("Could not save transaction. Check your connection and try again.");
-    } finally {
       setIsSaving(false);
     }
   };
 
-  return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Add Transaction</Text>
-
-      <TextInput
-        style={styles.input}
-        placeholder="Merchant name (e.g. Starbucks)"
-        value={merchantName}
-        onChangeText={handleMerchantChange}
-      />
-      <TextInput
-        style={styles.input}
-        placeholder="Amount"
-        keyboardType="decimal-pad"
-        value={amount}
-        onChangeText={setAmount}
-      />
-
-      {previewCategory && (
-        <Text style={styles.preview}>Suggested category: {previewCategory}</Text>
-      )}
-      {errorMessage && <Text style={styles.error}>{errorMessage}</Text>}
-      {savedMessage && <Text style={styles.success}>{savedMessage}</Text>}
-
-      {isSaving ? (
-        <ActivityIndicator />
+  const renderPicker = (mode: "date" | "time") =>
+      Platform.OS === "ios" ? (
+          <View style={styles.pickerWrap}>
+            <DateTimePicker value={when} mode={mode} display="compact" onChange={(_, d) => d && setWhen(d)} />
+          </View>
       ) : (
-        <Button title="Save Transaction" onPress={handleSave} />
-      )}
-    </View>
+          <Pressable style={styles.field} onPress={() => setAndroidPicker(mode)}>
+            <Text style={styles.fieldValue}>
+              {format(when, mode === "date" ? "MMM d, yyyy" : "h:mm a")}
+            </Text>
+          </Pressable>
+      );
+
+  return (
+      <SafeAreaView style={styles.screen}>
+        <View style={styles.header}>
+          <Pressable onPress={() => navigation.goBack()} hitSlop={12}>
+            <Ionicons name="arrow-back" size={24} color={colors.primary} />
+          </Pressable>
+          <View style={styles.headerText}>
+            <Text style={styles.title}>Add Transaction</Text>
+            <Text style={styles.subtitle}>Record a new expense or income</Text>
+          </View>
+        </View>
+
+        <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
+        >
+          <Card>
+            <Text style={[styles.label, styles.centered]}>TRANSACTION AMOUNT</Text>
+            <View style={styles.amountRow}>
+              <Text style={styles.amountPrefix}>{type === "expense" ? "-$" : "+$"}</Text>
+              <TextInput
+                  style={styles.amountInput}
+                  placeholder="0.00"
+                  placeholderTextColor={colors.textSecondary}
+                  keyboardType="decimal-pad"
+                  value={amount}
+                  onChangeText={setAmount}
+              />
+            </View>
+            <View style={styles.toggle}>
+              {(["expense", "income"] as const).map((t) => (
+                  <Pressable
+                      key={t}
+                      style={[styles.toggleOption, type === t && styles.toggleActive]}
+                      onPress={() => setType(t)}
+                  >
+                    <Text style={[styles.toggleText, type === t && styles.toggleTextActive]}>
+                      {t === "expense" ? "Expense" : "Income"}
+                    </Text>
+                  </Pressable>
+              ))}
+            </View>
+          </Card>
+
+          <Text style={styles.label}>MERCHANT / DESCRIPTION</Text>
+          <View style={styles.field}>
+            <TextInput
+                style={styles.fieldInput}
+                placeholder="e.g. Whole Foods, Uber, landlord"
+                value={merchantName}
+                onChangeText={setMerchantName}
+            />
+          </View>
+
+          <Text style={styles.label}>SELECT CATEGORY</Text>
+          <Pressable style={styles.field} onPress={() => setDropdownOpen(!dropdownOpen)}>
+            <Text style={styles.fieldValue}>{category}</Text>
+            <Ionicons
+                name={dropdownOpen ? "chevron-up" : "chevron-down"}
+                size={18}
+                color={colors.textSecondary}
+            />
+          </Pressable>
+          {dropdownOpen && (
+              <View style={styles.dropdown}>
+                {options.map((name) => (
+                    <Pressable
+                        key={name}
+                        style={styles.dropdownItem}
+                        onPress={() => {
+                          setManualCategory(name);
+                          setDropdownOpen(false);
+                        }}
+                    >
+                      <Text style={[styles.dropdownText, name === category && styles.dropdownTextActive]}>
+                        {name}
+                      </Text>
+                    </Pressable>
+                ))}
+              </View>
+          )}
+
+          <View style={styles.dateRow}>
+            <View style={styles.half}>
+              <Text style={styles.label}>DATE</Text>
+              {renderPicker("date")}
+            </View>
+            <View style={styles.half}>
+              <Text style={styles.label}>TIME</Text>
+              {renderPicker("time")}
+            </View>
+          </View>
+
+          {androidPicker && (
+              <DateTimePicker
+                  value={when}
+                  mode={androidPicker}
+                  onChange={(_, d) => {
+                    setAndroidPicker(null);
+                    if (d) setWhen(d);
+                  }}
+              />
+          )}
+
+          {errorMessage && <Text style={styles.error}>{errorMessage}</Text>}
+        </ScrollView>
+
+        <View style={styles.footer}>
+          <Pressable
+              style={[styles.saveButton, isSaving && styles.saveDisabled]}
+              onPress={handleSave}
+              disabled={isSaving}
+          >
+            {isSaving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveText}>Save Transaction</Text>}
+          </Pressable>
+        </View>
+      </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 24 },
-  title: { fontSize: 24, fontWeight: "bold", marginBottom: 16 },
-  input: {
-    borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 12,
+  screen: { flex: 1, backgroundColor: colors.background },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
   },
-  preview: { marginBottom: 12, color: "#2a7" },
-  error: { marginBottom: 12, color: "#c0392b" },
-  success: { marginBottom: 12, color: "#2a7" },
+  headerText: { flex: 1 },
+  title: { fontSize: 20, fontWeight: "bold", color: colors.textPrimary },
+  subtitle: { fontSize: 13, color: colors.textSecondary },
+  content: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
+  label: {
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 0.8,
+    color: colors.textSecondary,
+    marginBottom: 6,
+    marginTop: spacing.sm,
+  },
+  centered: { textAlign: "center" },
+  amountRow: { flexDirection: "row", justifyContent: "center", alignItems: "center", marginVertical: spacing.sm },
+  amountPrefix: { fontSize: 36, fontWeight: "bold", color: colors.textPrimary },
+  amountInput: { fontSize: 36, fontWeight: "bold", color: colors.textPrimary, minWidth: 120, padding: 0 },
+  toggle: { flexDirection: "row", backgroundColor: colors.background, borderRadius: radius.md, padding: 4 },
+  toggleOption: { flex: 1, alignItems: "center", paddingVertical: 8, borderRadius: radius.md - 4 },
+  toggleActive: { backgroundColor: colors.primarySoft },
+  toggleText: { color: colors.textSecondary, fontWeight: "600" },
+  toggleTextActive: { color: colors.primary },
+  field: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+  },
+  fieldInput: { flex: 1, color: colors.textPrimary },
+  fieldValue: { flex: 1, color: colors.textPrimary },
+  dropdown: {
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    marginTop: 4,
+  },
+  dropdownItem: { paddingHorizontal: 14, paddingVertical: 12 },
+  dropdownText: { color: colors.textPrimary },
+  dropdownTextActive: { color: colors.primary, fontWeight: "700" },
+  dateRow: { flexDirection: "row", gap: spacing.md },
+  half: { flex: 1 },
+  pickerWrap: { alignItems: "flex-start" },
+  error: { color: colors.danger, marginTop: spacing.md },
+  footer: { padding: spacing.lg },
+  saveButton: { backgroundColor: colors.primary, borderRadius: radius.md, paddingVertical: 16, alignItems: "center" },
+  saveDisabled: { opacity: 0.6 },
+  saveText: { color: "#fff", fontSize: 16, fontWeight: "bold" },
 });

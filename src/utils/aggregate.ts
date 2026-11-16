@@ -4,6 +4,7 @@ export interface TransactionLike {
     amount: number;
     category: string;
     createdAt: string; // ISO date string from the API
+    type?: "expense" | "income";
 }
 
 export interface CategoryTotal {
@@ -33,6 +34,7 @@ export function totalsByDay(transactions: TransactionLike[], maxDays = 7): Daily
     for (const t of transactions) {
         const day = format(new Date(t.createdAt), "yyyy-MM-dd");
         totals[day] = (totals[day] ?? 0) + t.amount;
+
     }
     return Object.entries(totals)
         .sort(([a], [b]) => a.localeCompare(b))

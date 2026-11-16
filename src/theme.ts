@@ -7,6 +7,8 @@ export const colors = {
     textSecondary: "#6b7280",
     danger: "#c0392b",
     border: "#e5e7eb",
+    primarySoft: "#ccfbf1",
+    dangerSoft: "#fdecea",
 };
 
 export const spacing = { sm: 8, md: 16, lg: 24 };

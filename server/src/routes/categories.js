@@ -27,6 +27,7 @@ router.post("/", async (req, res) => {
     const result = await db.collection("categories").insertOne({
         ownerId: req.userId,
         name: name.trim(),
+        limit: typeof limit === "number" && limit > 0 ? limit : 0,
         createdAt: new Date(),
     });
 
