@@ -1,7 +1,7 @@
 import { getIdToken } from "@/services/authService";
 
 // Use your computer's current IPv4 address (run `ipconfig` to check).
-const API_BASE_URL = "http://10.138.224.71:3000";
+const API_BASE_URL = "http://192.168.0.157:3000";
 
 interface CreateTransactionInput {
   merchantName: string;
@@ -27,6 +27,11 @@ async function authorizedFetch(path: string, options: RequestInit = {}) {
   if (!response.ok) throw new Error(`Request failed (${response.status})`);
   if (response.status === 204) return null;
   return response.json();
+}
+
+
+export function connectPlaidSandbox() {
+  return authorizedFetch("/plaid/connect-sandbox", { method: "POST" });
 }
 
 export function createTransaction(input: CreateTransactionInput) {

@@ -15,10 +15,11 @@ import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { format } from "date-fns";
 
-import { categorizeByKeyword } from "@/utils/categorize";
-import { createTransaction, fetchCategories } from "@/services/api";
+
 import Card from "@/components/Card";
 import { colors, spacing, radius } from "@/theme";
+import { categorizeByKeyword, DEFAULT_CATEGORIES } from "@/utils/categorize";
+import { createTransaction, fetchCategories, classifyRemote } from "@/services/api";
 
 export default function AddTransactionScreen() {
   const navigation = useNavigation();
@@ -33,15 +34,47 @@ export default function AddTransactionScreen() {
   const [androidPicker, setAndroidPicker] = useState<"date" | "time" | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [mlSuggestion, setMlSuggestion] = useState<string | null>(null);
+  const [isClassifying, setIsClassifying] = useState(false);
 
   useEffect(() => {
     fetchCategories()
         .then((data: { name: string }[]) => setCustomCategories(data.map((c) => c.name)))
         .catch(() => {});
   }, []);
+  useEffect(() => {
+    setMlSuggestion(null);
+    const name = merchantName.trim();
+    if (!name || categorizeByKeyword(name) !== "Uncategorized") {
+      setIsClassifying(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsClassifying(true);
+    const timer = setTimeout(async () => {
+      try {
+        const result = await classifyRemote(name, DEFAULT_CATEGORIES);
+        if (!cancelled) setMlSuggestion(result.category);
+      } catch {
+        // classifier unavailable: stays "Uncategorized"
+      } finally {
+        if (!cancelled) setIsClassifying(false);
+      }
+    }, 600);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [merchantName]);
 
   // Keyword suggestion follows the merchant name until the user picks manually.
-  const suggested = merchantName.trim() ? categorizeByKeyword(merchantName) : null;
+  const keywordSuggestion = merchantName.trim() ? categorizeByKeyword(merchantName) : null;
+  const suggested =
+      keywordSuggestion === "Uncategorized"
+          ? mlSuggestion ?? "Uncategorized"
+          : keywordSuggestion;
   const category = manualCategory ?? suggested ?? "Uncategorized";
   const options = Array.from(
       new Set([...(suggested ? [suggested] : []), ...customCategories, "Uncategorized"])
@@ -166,7 +199,10 @@ export default function AddTransactionScreen() {
                 ))}
               </View>
           )}
-
+          {isClassifying && <Text style={styles.hint}>Suggesting a category…</Text>}
+          {!isClassifying && mlSuggestion && !manualCategory && (
+              <Text style={styles.hint}>Suggested by classifier</Text>
+          )}
           <View style={styles.dateRow}>
             <View style={styles.half}>
               <Text style={styles.label}>DATE</Text>
@@ -267,4 +303,5 @@ const styles = StyleSheet.create({
   saveButton: { backgroundColor: colors.primary, borderRadius: radius.md, paddingVertical: 16, alignItems: "center" },
   saveDisabled: { opacity: 0.6 },
   saveText: { color: "#fff", fontSize: 16, fontWeight: "bold" },
+  hint: { fontSize: 12, color: colors.textSecondary, marginTop: 4 },
 });

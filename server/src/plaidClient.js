@@ -1,7 +1,10 @@
-import { Configuration, PlaidApi, PlaidEnvironments } from "plaid";
+import * as plaidPkg from "plaid";
+
+const plaid = plaidPkg.default ?? plaidPkg;
+const { Configuration, PlaidApi, PlaidEnvironments } = plaid;
 
 const configuration = new Configuration({
-    basePath: PlaidEnvironments[process.env.PLAID_ENV || "sandbox"],
+    basePath: PlaidEnvironments.sandbox,
     baseOptions: {
         headers: {
             "PLAID-CLIENT-ID": process.env.PLAID_CLIENT_ID,

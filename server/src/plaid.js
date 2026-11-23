@@ -1,63 +1,26 @@
-import express from "express";
-import { plaidClient } from "../plaidClient.js";
-import { getDb } from "../db.js";
+import { Router } from "express";
+import { plaidClient } from "./plaidClient.js";
 
-const router = express.Router();
+const router = Router();
 
-// Links a fake Plaid sandbox bank to this user — no real login needed.
-router.post("/sandbox-link", async (req, res) => {
+// Creates a fake sandbox bank connection and exchanges it for an access token.
+router.post("/connect-sandbox", async (req, res) => {
     try {
-        const { data: tokenData } = await plaidClient.sandboxPublicTokenCreate({
-            institution_id: "ins_109508", // Plaid's generic test institution
+        const created = await plaidClient.sandboxPublicTokenCreate({
+            institution_id: "ins_109508", // Plaid's sandbox test bank
             initial_products: ["transactions"],
         });
-        const { data: exchangeData } = await plaidClient.itemPublicTokenExchange({
-            public_token: tokenData.public_token,
+        const exchanged = await plaidClient.itemPublicTokenExchange({
+            public_token: created.data.public_token,
         });
 
-        const db = getDb();
-        await db.collection("plaidItems").updateOne(
-            { ownerId: req.userId },
-            { $set: { accessToken: exchangeData.access_token, itemId: exchangeData.item_id } },
-            { upsert: true }
-        );
+        const accessToken = exchanged.data.access_token;
+        // TODO: save accessToken in MongoDB tied to req.user (never send it to the app)
 
-        res.json({ linked: true });
+        res.json({ connected: true });
     } catch (error) {
-        console.error(error);
-        res.status(500).json({ error: "Could not link sandbox account." });
-    }
-});
-
-// Pulls mock transactions from Plaid, saves new ones into our existing
-// transactions collection — Dashboard/charts need zero changes.
-router.post("/sync", async (req, res) => {
-    const db = getDb();
-    const item = await db.collection("plaidItems").findOne({ ownerId: req.userId });
-    if (!item) {
-        return res.status(400).json({ error: "No linked account. Call /plaid/sandbox-link first." });
-    }
-
-    try {
-        const { data } = await plaidClient.transactionsSync({ access_token: item.accessToken });
-
-        if (data.added.length > 0) {
-            await db.collection("transactions").insertMany(
-                data.added.map((t) => ({
-                    ownerId: req.userId,
-                    merchantName: t.merchant_name || t.name,
-                    amount: Math.abs(t.amount),
-                    category: t.personal_finance_category?.primary || "Uncategorized",
-                    createdAt: new Date(t.date),
-                    plaidTransactionId: t.transaction_id,
-                }))
-            );
-        }
-
-        res.json({ imported: data.added.length });
-    } catch (error) {
-        console.error(error);
-        res.status(500).json({ error: "Could not sync from Plaid." });
+        console.error("Plaid connect failed:", error.response?.data || error);
+        res.status(500).json({ error: "plaid connect failed" });
     }
 });
 

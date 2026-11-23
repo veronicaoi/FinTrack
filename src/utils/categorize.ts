@@ -20,3 +20,5 @@ export function categorizeByKeyword(merchantName: string): string {
 
   return "Uncategorized";
 }
+
+export const DEFAULT_CATEGORIES = Array.from(new Set(Object.values(CATEGORY_KEYWORDS)));
